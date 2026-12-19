@@ -1,0 +1,12 @@
+# Pinned versions — the joblib artifact is sensitive to scikit-learn/numpy
+# versions; these match the notebook that produced model/modelo_mvp3.joblib.
+Flask==3.1.3
+flask-restx==1.3.2
+flask-cors==6.0.5
+Werkzeug==3.1.9
+aniso8601==10.0.1
+scikit-learn==1.10.0
+numpy==2.5.5
+pandas==3.1.2
+joblib==1.6.0
+pytest==9.2.0
