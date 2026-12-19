@@ -1,107 +1,109 @@
 # MVP 3 — Backend (API Flask)
 
-API REST que serve o modelo de classificação de **inadimplência de cartão de
-crédito** exportado pelo notebook de treinamento (dataset *Default of Credit
-Card Clients*, UCI 350), persiste o histórico de previsões em SQLite e
-documenta todas as rotas com Swagger UI.
+API REST que serve o modelo de classificação de **inadimplência de cartão de crédito**
+exportado pelo notebook de treinamento (dataset *Default of Credit Card Clients*, UCI 350),
+persiste o histórico de previsões em SQLite e documenta todas as rotas com Swagger UI em
+`/docs`. O modelo é carregado de forma embarcada de `model/modelo_mvp3.joblib` no startup —
+nenhum retreino acontece aqui.
 
-Parte do MVP 3 (PUC). Repositórios irmãos: `notebook` (treinamento/exportação)
-e `frontend` (aplicação Next.js).
+[Notebook (treinamento)](https://github.com/imLymei/puc-mvp3-notebook) ·
+[Frontend (Next.js)](https://github.com/imLymei/puc-mvp3-frontend)
 
-## Stack
+## Requirements
 
-- Flask 3 + flask-restx (Swagger UI) + flask-cors
-- SQLite via stdlib `sqlite3` (consultas parametrizadas)
-- Pipeline scikit-learn carregado de artefato joblib (única vez, no startup)
-- pytest — gate de desempenho (item 5 do enunciado)
+- [Python 3.14+](https://www.python.org/downloads/)
+- Dependências pinadas em `requirements.txt` (scikit-learn 1.10.0, numpy 2.5.5 — idênticas às
+  do notebook que gerou o artefato joblib)
 
-## Instalação
+## Installation
 
-```bash
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-```
+1. Clone o repositório:
 
-As versões em `requirements.txt` estão pinadas e **devem** coincidir com as do
-notebook que gerou `model/modelo_mvp3.joblib` (scikit-learn 1.10.0, numpy
-2.5.5, pandas 3.1.2, joblib 1.6.0 — Python 3.14): artefatos joblib são
-sensíveis à versão do scikit-learn/numpy.
+   ```bash
+   git clone https://github.com/imLymei/puc-mvp3-backend.git
+   cd puc-mvp3-backend
+   ```
 
-## Execução
+2. Crie o venv e instale as dependências:
 
-```bash
-flask --app "app:create_app()" run --port 5000
-```
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate   # Windows: .venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
 
-- Swagger UI: <http://localhost:5000/docs>
-- CORS restrito a `http://localhost:3000` (configurável via `CORS_ORIGINS`).
-- Variáveis de ambiente opcionais: `DATABASE_PATH`, `MODEL_PATH`, `SECRET_KEY`,
-  `CORS_ORIGINS` (ver `app/config.py`).
+3. Inicie o servidor:
 
-## Rotas
+   ```bash
+   flask --app "app:create_app()" run --port 5000
+   ```
 
-| Rota | Método | Propósito |
+4. A API estará disponível em `http://localhost:5000`. Swagger docs em
+   `http://localhost:5000/docs`.
+
+Variáveis de ambiente opcionais: `DATABASE_PATH`, `MODEL_PATH`, `SECRET_KEY`, `CORS_ORIGINS`
+(CORS padrão restrito a `http://localhost:3000`).
+
+## API Endpoints
+
+### Predictions (`/api/predictions`)
+
+| Method | Endpoint | Description |
 |---|---|---|
-| `/api/predictions` | POST | Valida as 23 features → prevê → persiste (201; 400 em contrato violado) |
-| `/api/predictions` | GET | Histórico de previsões, mais recentes primeiro |
-| `/api/predictions/<id>` | GET | Detalhe de uma previsão (404 se ausente) |
-| `/api/predictions/<id>` | DELETE | Remove uma previsão (404 se ausente) |
-| `/api/model/info` | GET | Metadados: nome, versão, sklearn, thresholds e métricas |
+| POST | `/api/predictions` | Valida as 23 features, prevê e persiste (201; 400 em violação de contrato) |
+| GET | `/api/predictions` | Histórico de previsões, mais recentes primeiro (200) |
+| GET | `/api/predictions/<id>` | Detalhe de um registro (200; 404 se ausente) |
+| DELETE | `/api/predictions/<id>` | Remove um registro (200; 404 se ausente) |
 
-Todas documentadas com schema de request/response e status codes em `/docs`.
+### Model (`/api/model/info`)
 
-## Testes e gate de desempenho (item 5)
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/model/info` | Metadados: nome, versão, sklearn, thresholds e métricas do holdout (200) |
+
+Todas as rotas com schema de request/response e status codes documentados em `/docs`.
+
+## Arquitetura
+
+```
+routes.py (flask-restx) → ml_service.py (carga joblib, validação, predição)
+                        → database.py (DAO sqlite3, consultas parametrizadas)
+```
+
+App factory em `app/__init__.py`: CORS, Swagger, schema do SQLite criado no startup e modelo
+carregado uma única vez. Handlers de rota finos — lógica em `ml_service.py`/`database.py`.
+
+## Testes — gate de desempenho (item 5 do enunciado)
 
 ```bash
 pytest
 ```
 
-A suíte roda **offline** (dataset commitado em `data/UCI_Credit_Card.csv`;
-semente fixa 42 reproduz o holdout estratificado do notebook) e cobre:
+Roda **offline** (dataset commitado em `data/UCI_Credit_Card.csv`; semente 42 reproduz o
+holdout estratificado do notebook):
 
-1. `test_model_loads` — o artefato carrega e prevê uma amostra conhecida com
-   contrato de saída válido;
-2. `test_performance_thresholds` — no holdout: `accuracy ≥ 0.80`,
-   `f1_macro ≥ 0.66`, `f1_default ≥ 0.44`;
+1. `test_model_loads` — o artefato carrega e prevê uma amostra conhecida com contrato de saída válido;
+2. `test_performance_thresholds` — no holdout: `accuracy ≥ 0.80`, `f1_macro ≥ 0.66`,
+   `f1_default ≥ 0.44`;
 3. `test_feature_contract` — contagem/nome/tipo errados → 400 limpo;
 4. `test_routes` — fumaça de todas as rotas, incluindo 400/404 e o Swagger.
 
-**Racional dos thresholds:** o vencedor do notebook (DecisionTreeClassifier)
-obteve no holdout accuracy 0.8172, f1_macro 0.6759 e f1_default 0.4620; os
-thresholds foram arredondados para baixo com margem de segurança de 0.02 —
-reprovam modelos claramente piores sem punir variação natural de retreino ou
-de versão do sklearn. O F1 da classe inadimplente (`f1_default`) é a métrica
-robusta a desbalanceamento: 77,9% dos clientes adimplem, então accuracy sozinha
-esconderia um modelo que nunca sinaliza inadimplentes.
+**Racional dos thresholds:** o vencedor do notebook (DecisionTreeClassifier) obteve 0.8172 /
+0.6759 / 0.4620 no holdout; os limites foram arredondados para baixo com margem de 0.02.
+`f1_default` é a métrica robusta a desbalanceamento: 77,9% dos clientes adimplem, então
+accuracy sozinha esconderia um modelo que nunca sinaliza inadimplentes.
 
-**Fluxo de troca de modelo (o objetivo do item 5):**
-
-1. Substitua `model/modelo_mvp3.joblib` pelo novo artefato (mesmo sha256
-   impresso na célula de exportação do notebook);
-2. Rode `pytest`;
-3. **Só suba para produção se a suíte ficar verde** — um modelo abaixo dos
-   requisitos derruba a suíte e bloqueia o deploy.
+**Fluxo de troca de modelo (objetivo do item 5):** substitua `model/modelo_mvp3.joblib` →
+rode `pytest` → **só suba para produção se a suíte ficar verde**. Um modelo abaixo dos
+requisitos derruba a suíte e bloqueia o deploy.
 
 ## Segurança
 
-Ver `SECURITY.md` (reflexão do item 6): anonimização/LGPD, SQL parametrizado,
-validação de entrada, CORS restrito, erros que não vazam internals e
+Ver [`SECURITY.md`](./SECURITY.md) (item 6 do enunciado): anonimização/LGPD, SQL
+parametrizado, validação de entrada, CORS restrito, erros que não vazam internals e
 integridade do modelo por versões pinadas.
 
-## Estrutura
+## Vídeo
 
-```
-backend/
-├── app/
-│   ├── __init__.py      # app factory (CORS, Swagger, DB, modelo, erro global)
-│   ├── config.py        # configuração via variáveis de ambiente
-│   ├── database.py      # DAO sqlite3 (consultas parametrizadas)
-│   ├── ml_service.py    # carga do joblib, validação de features, predição
-│   └── routes.py        # blueprints flask-restx (5 rotas + modelos Swagger)
-├── model/modelo_mvp3.joblib        # artefato exportado pelo notebook
-├── data/UCI_Credit_Card.csv        # snapshot offline para o pytest
-├── tests/                          # gate de desempenho + fumaça de rotas
-├── SECURITY.md
-└── requirements.txt                # versões pinadas
-```
+Roteiro de gravação (≤ 3 min): [`docs/VIDEO.md`](./docs/VIDEO.md).
+Link do vídeo: _preencher após gravar_.
