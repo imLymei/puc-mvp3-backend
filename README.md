@@ -24,21 +24,34 @@ nenhum retreino acontece aqui.
    cd puc-mvp3-backend
    ```
 
-2. Crie o venv e instale as dependências:
+2. **Somente NixOS:** entre no shell de desenvolvimento:
 
    ```bash
-   python -m venv .venv
-   source .venv/bin/activate   # Windows: .venv\Scripts\activate
-   pip install -r requirements.txt
+   nix-shell shell.nix
    ```
 
-3. Inicie o servidor:
+   Os wheels binários do PyPI (numpy/scipy/scikit-learn) linkeiam `libstdc++.so.6`, que o
+   NixOS não expõe no caminho padrão do loader; sem esse passo, `uv run` falha com
+   `libstdc++.so.6: cannot open shared object file`. O `shell.nix` exporta a biblioteca
+   do store — em outros sistemas, ignore este passo.
+
+3. Crie o venv e instale as dependências:
 
    ```bash
-   flask --app "app:create_app()" run --port 5000
+   uv venv
+   uv pip install -r requirements.txt
    ```
 
-4. A API estará disponível em `http://localhost:5000`. Swagger docs em
+   Com venv ativado (ou fora do NixOS), o fluxo clássico também funciona:
+   `python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`.
+
+4. Inicie o servidor:
+
+   ```bash
+   uv run flask --app "app:create_app()" run --port 5000
+   ```
+
+5. A API estará disponível em `http://localhost:5000`. Swagger docs em
    `http://localhost:5000/docs`.
 
 Variáveis de ambiente opcionais: `DATABASE_PATH`, `MODEL_PATH`, `SECRET_KEY`, `CORS_ORIGINS`
